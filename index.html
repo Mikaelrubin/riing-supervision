@@ -97,7 +97,7 @@
     const frozen = /urgel/i.test(name);
     const t = temps[id];
     let st = 'off';
-    if (!D.hors_ligne[id] && t) {
+    if (t) {
       st = frozen ? (t.med <= -18 ? 'ok' : t.med <= -15 ? 'warn' : 'bad') : (t.med <= 4 ? 'ok' : t.med <= 6 ? 'warn' : 'bad');
     }
     return { id, store, name, frozen, t, st, snr: D.signal_faible[id], alert: D.alertes[id], last: D.hors_ligne[id] };
@@ -123,14 +123,14 @@
   const totMeas = d3sum(stores.flatMap((s) => s.meas)), totBad = D.hors_seuil_par_jour.length;
   const conf = totMeas ? (1 - totBad / totMeas) * 100 : 0;
   const green = stores.filter((s) => s.score >= 80).length;
-  const defects = sensors.filter((s) => s.st !== 'ok' || s.snr != null || s.alert);
+  const defects = sensors.filter((s) => s.st !== 'ok' || s.last || s.snr != null || s.alert);
   $('lede').textContent = `${stores.length} magasins, ${sensors.length} capteurs, du ${fd(D.periode.debut)} au ${fd(D.periode.fin)}. Mis à jour le ${new Date(D.genere_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.`;
   const kpi = (v, l, color) => `<div class="kpi"><div class="v" style="color:${color || 'inherit'}">${v}</div><div class="l">${l}</div></div>`;
   $('kpis').innerHTML = [
     kpi(conf.toFixed(1).replace('.', ',') + ' %', 'relevés journaliers conformes', conf >= 95 ? COL.ok : conf >= 90 ? COL.warn : COL.bad),
     kpi(`${green}/${stores.length}`, 'magasins au vert (score ≥ 80)'),
     kpi(sensors.filter((s) => s.st === 'bad').length, 'capteurs non conformes', COL.bad),
-    kpi(sensors.filter((s) => s.st === 'off').length, 'capteurs hors ligne', COL.off),
+    kpi(sensors.filter((s) => s.last).length, 'capteurs hors ligne', COL.off),
     kpi(Object.keys(D.passerelles_hs).length, 'passerelle(s) hors service', Object.keys(D.passerelles_hs).length ? COL.bad : COL.ok),
     kpi(defects.length, 'défauts à traiter')
   ].join('');
@@ -209,7 +209,7 @@
       : x.st === 'warn' ? 'Surveiller la température'
       : x.snr != null ? 'Rapprocher le capteur de la passerelle ou le sortir du meuble'
       : 'Consulter l’alerte';
-    return `<tr><td>${esc(nameOf(x.store))}</td><td>${esc(x.name)}</td><td>${tag(x.st)}${x.snr != null ? ' <span class="tag t-warn">Signal faible</span>' : ''}</td><td class="num">${t1(x.t && x.t.med)}</td><td>${act}</td></tr>`;
+    return `<tr><td>${esc(nameOf(x.store))}</td><td>${esc(x.name)}</td><td>${tag(x.st)}${x.last && x.st !== 'off' ? ' <span class="tag t-off">Hors ligne</span>' : ''}${x.snr != null ? ' <span class="tag t-warn">Signal faible</span>' : ''}</td><td class="num">${t1(x.t && x.t.med)}</td><td>${act}</td></tr>`;
   }).join('')}</tbody></table>`;
 
   function d3sum(a) { return a.reduce((s, v) => s + (Number(v) || 0), 0); }
