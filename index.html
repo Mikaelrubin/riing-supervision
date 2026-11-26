@@ -200,12 +200,12 @@
   })();
 
   // Défauts
-  const prio = (x) => (x.st === 'bad' ? 0 : x.alert ? 1 : x.st === 'off' ? 2 : x.st === 'warn' ? 3 : 4);
+  const prio = (x) => (x.st === 'bad' ? 0 : x.alert ? 1 : x.last ? 2 : x.st === 'warn' ? 3 : 4);
   const nameOf = (sid) => D.magasins[sid];
   $('defauts').innerHTML = `<table><thead><tr><th>Magasin</th><th>Capteur</th><th>État</th><th class="num">Médiane</th><th>Action conseillée</th></tr></thead><tbody>${defects.sort((a, b) => prio(a) - prio(b) || nameOf(a.store).localeCompare(nameOf(b.store))).map((x) => {
-    const act = D.passerelles_hs[x.store] && x.st === 'off' ? 'Redémarrer ou remplacer la passerelle du magasin'
+    const act = D.passerelles_hs[x.store] && x.last ? 'Redémarrer ou remplacer la passerelle du magasin'
       : x.st === 'bad' ? 'Vérifier le meuble et la porte, faire intervenir le froid si besoin'
-      : x.st === 'off' ? 'Vérifier la présence et la pile du capteur'
+      : x.last ? 'Vérifier la présence et la pile du capteur'
       : x.st === 'warn' ? 'Surveiller la température'
       : x.snr != null ? 'Rapprocher le capteur de la passerelle ou le sortir du meuble'
       : 'Consulter l’alerte';
