@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Supervision G20</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2430; --muted: #6b7380; --line: #e3e6eb;
+    --ok: #1f9d6b; --warn: #d99a1e; --bad: #d4483b; --off: #8a93a0; --accent: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161c; --card: #1b2129; --ink: #e8ebef; --muted: #98a1ad; --line: #2b333d; --off: #6f7884; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  .lede { color: var(--muted); margin: 0 0 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 13px; }
+  .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .store { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; gap: 12px; align-items: center; cursor: pointer; text-align: left; color: inherit; font: inherit; }
+  .store:hover, .store.sel { border-color: var(--accent); }
+  .store .n { font-weight: 600; }
+  .store .s { color: var(--muted); font-size: 12px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 550; color: #fff; }
+  .t-ok { background: var(--ok); } .t-warn { background: var(--warn); } .t-bad { background: var(--bad); } .t-off { background: var(--off); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 24px; }
+  .foot li { margin: 2px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Supervision G20</h1>
+  <p class="lede" id="lede">Chargement…</p>
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Magasins (score sur 100)</h2>
+  <div class="board" id="board"></div>
+
+  <h2 id="detail-title">Détail du magasin</h2>
+  <div class="panel" id="detail"><p class="lede">Cliquez sur un magasin.</p></div>
+
+  <div class="grid2">
+    <div>
+      <h2>Conformité par jour</h2>
+      <div class="panel" id="trend"></div>
+    </div>
+    <div>
+      <h2>Relevés hors seuil par magasin</h2>
+      <div class="panel" id="bars"></div>
+    </div>
+  </div>
+
+  <h2>Carte des écarts (magasin × jour)</h2>
+  <div class="panel" id="heat"></div>
+
+  <h2>Défauts à traiter</h2>
+  <div class="panel" id="defauts"></div>
+
+  <ul class="foot">
+    <li>Frais : conforme si la médiane est ≤ 4 °C, à surveiller jusqu'à 6 °C. Surgelé : conforme si ≤ −18 °C, à surveiller jusqu'à −15 °C.</li>
+    <li>Score : 100 points par capteur conforme, 60 à surveiller, 0 sinon ; −10 par signal faible, −30 par alerte active. Passerelle hors service : score 0.</li>
+    <li>Données myDevices consolidées une fois par jour ; le jour en cours n'est pas compté.</li>
+  </ul>
+</main>
+<script>
+(async function () {
+  const D = await fetch('data.json', { cache: 'no-store' }).then((r) => r.json());
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const fd = (s) => s.slice(8, 10) + '/' + s.slice(5, 7);
+  const COL = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', off: 'var(--off)' };
+  const LBL = { ok: 'Conforme', warn: 'À surveiller', bad: 'Non conforme', off: 'Hors ligne' };
+
+  // Jours de la période
+  const days = [];
+  for (let d = new Date(D.periode.debut + 'T00:00:00Z'); d <= new Date(D.periode.fin + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+
+  // Capteurs
+  const temps = Object.fromEntries(D.temperatures.map((l) => { const [id, mn, md, mx] = l.split('|'); return [id, { min: +mn, med: +md, max: +mx }]; }));
+  const sensors = D.capteurs.map((l) => {
+    const [id, store, name] = l.split('|');
+    const frozen = /urgel/i.test(name);
+    const t = temps[id];
+    let st = 'off';
+    if (!D.hors_ligne[id] && t) {
+      st = frozen ? (t.med <= -18 ? 'ok' : t.med <= -15 ? 'warn' : 'bad') : (t.med <= 4 ? 'ok' : t.med <= 6 ? 'warn' : 'bad');
+    }
+    return { id, store, name, frozen, t, st, snr: D.signal_faible[id], alert: D.alertes[id], last: D.hors_ligne[id] };
+  });
+
+  // Magasins
+  const bad = {};
+  D.hors_seuil_par_jour.forEach((l) => { const [dd, s] = l.split('|'); const k = s + '|' + dd; bad[k] = (bad[k] || 0) + 1; });
+  const stores = Object.entries(D.magasins).map(([sid, name]) => {
+    const ss = sensors.filter((s) => s.store === sid);
+    const n = ss.length || 1;
+    const c = (k) => ss.filter((s) => s.st === k).length;
+    const sig = ss.filter((s) => s.snr != null).length, al = ss.filter((s) => s.alert).length;
+    const gwHs = D.passerelles_hs[sid];
+    let score = Math.round((c('ok') * 100 + c('warn') * 60) / n - (sig * 10 + al * 30) / n);
+    score = gwHs ? 0 : Math.max(0, Math.min(100, score));
+    const meas = D.mesures_par_jour[sid] || [];
+    const badDays = days.map((d) => bad[sid + '|' + d.slice(8, 10)] || 0);
+    return { sid, name, ss, ok: c('ok'), warn: c('warn'), bad: c('bad'), off: c('off'), sig, al, gwHs, score, meas, badDays };
+  }).sort((a, b) => a.score - b.score || a.name.localeCompare(b.name));
+
+  // KPI
+  const totMeas = d3sum(stores.flatMap((s) => s.meas)), totBad = D.hors_seuil_par_jour.length;
+  const conf = totMeas ? (1 - totBad / totMeas) * 100 : 0;
+  const green = stores.filter((s) => s.score >= 80).length;
+  const defects = sensors.filter((s) => s.st !== 'ok' || s.snr != null || s.alert);
+  $('lede').textContent = `${stores.length} magasins, ${sensors.length} capteurs, du ${fd(D.periode.debut)} au ${fd(D.periode.fin)}. Mis à jour le ${new Date(D.genere_le).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}.`;
+  const kpi = (v, l, color) => `<div class="kpi"><div class="v" style="color:${color || 'inherit'}">${v}</div><div class="l">${l}</div></div>`;
+  $('kpis').innerHTML = [
+    kpi(conf.toFixed(1).replace('.', ',') + ' %', 'relevés journaliers conformes', conf >= 95 ? COL.ok : conf >= 90 ? COL.warn : COL.bad),
+    kpi(`${green}/${stores.length}`, 'magasins au vert (score ≥ 80)'),
+    kpi(sensors.filter((s) => s.st === 'bad').length, 'capteurs non conformes', COL.bad),
+    kpi(sensors.filter((s) => s.st === 'off').length, 'capteurs hors ligne', COL.off),
+    kpi(Object.keys(D.passerelles_hs).length, 'passerelle(s) hors service', Object.keys(D.passerelles_hs).length ? COL.bad : COL.ok),
+    kpi(defects.length, 'défauts à traiter')
+  ].join('');
+
+  // Tableau des magasins
+  const ring = (score) => {
+    const r = 20, c = 2 * Math.PI * r, col = score >= 80 ? COL.ok : score >= 50 ? COL.warn : COL.bad;
+    return `<svg width="52" height="52" viewBox="0 0 52 52" aria-label="score ${score}"><circle cx="26" cy="26" r="${r}" fill="none" stroke="var(--line)" stroke-width="6"/>
+      <circle cx="26" cy="26" r="${r}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c * score / 100} ${c}" transform="rotate(-90 26 26)"/>
+      <text x="26" y="30" text-anchor="middle" style="fill:var(--ink);font-size:13px;font-weight:650">${score}</text></svg>`;
+  };
+  $('board').innerHTML = stores.map((s) => `<button class="store" data-sid="${s.sid}">${ring(s.score)}<div><div class="n">${esc(s.name)}</div>
+    <div class="s">${s.gwHs ? '<span class="tag t-bad">Passerelle HS</span>' : `${s.ok} ok · ${s.warn} à surv. · ${s.bad} non conf. · ${s.off} hors ligne`}</div></div></button>`).join('');
+  const tag = (st) => `<span class="tag t-${st}">${LBL[st]}</span>`;
+  const t1 = (v) => (v == null ? '—' : v.toFixed(1).replace('.', ',') + ' °C');
+  const showStore = (sid) => {
+    const s = stores.find((x) => x.sid === sid);
+    document.querySelectorAll('.store').forEach((b) => b.classList.toggle('sel', b.dataset.sid === sid));
+    $('detail-title').textContent = 'Détail : ' + s.name + (s.gwHs ? ` (passerelle hors service depuis le ${fd(s.gwHs)})` : '');
+    const rows = s.ss.slice().sort((a, b) => ['bad', 'off', 'warn', 'ok'].indexOf(a.st) - ['bad', 'off', 'warn', 'ok'].indexOf(b.st) || a.name.localeCompare(b.name));
+    $('detail').innerHTML = `<table><thead><tr><th>Capteur</th><th>Type</th><th>État</th><th class="num">Min</th><th class="num">Médiane</th><th class="num">Max</th><th>Remarque</th></tr></thead><tbody>${rows.map((x) => `<tr>
+      <td>${esc(x.name)}</td><td>${x.frozen ? 'Surgelé' : 'Frais'}</td><td>${tag(x.st)}</td>
+      <td class="num">${t1(x.t && x.t.min)}</td><td class="num">${t1(x.t && x.t.med)}</td><td class="num">${t1(x.t && x.t.max)}</td>
+      <td>${[x.last ? 'dernier relevé le ' + fd(x.last) : '', x.snr != null ? 'signal faible' : '', x.alert ? 'alerte : ' + esc(x.alert) : ''].filter(Boolean).join(' · ')}</td></tr>`).join('')}</tbody></table>`;
+  };
+  document.querySelectorAll('.store').forEach((b) => b.addEventListener('click', () => showStore(b.dataset.sid)));
+  showStore(stores[0].sid);
+
+  // Courbe de conformité par jour
+  (function () {
+    const W = 520, H = 200, L = 40, R = 10, T = 10, B = 26;
+    const vals = days.map((d, i) => { const m = d3sum(stores.map((s) => s.meas[i] || 0)), b = d3sum(stores.map((s) => s.badDays[i])); return m ? (1 - b / m) * 100 : null; });
+    const lo = Math.min(85, Math.floor(Math.min(...vals.filter((v) => v != null)))), hi = 100;
+    const x = (i) => L + (i * (W - L - R)) / (days.length - 1), y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+    const ticks = [lo, (lo + hi) / 2, hi];
+    $('trend').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Conformité par jour">
+      ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${Math.round(t)} %</text>`).join('')}
+      <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${vals.map((v, i) => x(i) + ',' + y(v)).join(' ')}"/>
+      ${vals.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="var(--accent)"><title>${fd(days[i])} : ${v.toFixed(1)} %</title></circle><text x="${x(i)}" y="${H - 8}" text-anchor="middle">${fd(days[i])}</text>`).join('')}
+    </svg>`;
+  })();
+
+  // Barres : relevés hors seuil par magasin
+  (function () {
+    const rows = stores.map((s) => ({ name: s.name, v: d3sum(s.badDays) })).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
+    const max = Math.max(1, ...rows.map((r) => r.v)), W = 520, rowH = 22, L = 120;
+    $('bars').innerHTML = rows.length ? `<svg viewBox="0 0 ${W} ${rows.length * rowH + 6}" width="100%" role="img" aria-label="Relevés hors seuil par magasin">
+      ${rows.map((r, i) => `<text x="${L - 6}" y="${i * rowH + 15}" text-anchor="end">${esc(r.name)}</text>
+        <rect x="${L}" y="${i * rowH + 4}" height="14" rx="3" width="${((W - L - 40) * r.v) / max}" fill="var(--bad)"/>
+        <text x="${L + ((W - L - 40) * r.v) / max + 6}" y="${i * rowH + 15}">${r.v}</text>`).join('')}</svg>` : '<p class="lede">Aucun relevé hors seuil.</p>';
+  })();
+
+  // Carte de chaleur magasin × jour (part des capteurs hors seuil)
+  (function () {
+    const cw = 64, ch = 22, L = 130, T = 22, W = L + cw * days.length + 10, H = T + ch * stores.length + 4;
+    const cell = (s, i) => {
+      if (s.gwHs && !(s.meas[i] > 0)) return { fill: 'var(--off)', t: 'pas de données' };
+      const n = s.meas[i] || 0, b = s.badDays[i];
+      if (!n) return { fill: 'var(--line)', t: 'pas de données' };
+      const r = b / n;
+      return { fill: r === 0 ? 'var(--ok)' : r <= 0.15 ? 'var(--warn)' : 'var(--bad)', t: `${b} capteur(s) hors seuil sur ${n}`, op: r === 0 ? 0.55 : 1 };
+    };
+    $('heat').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:560px" role="img" aria-label="Carte des écarts">
+      ${days.map((d, i) => `<text x="${L + i * cw + cw / 2}" y="14" text-anchor="middle">${fd(d)}</text>`).join('')}
+      ${stores.map((s, j) => `<text x="${L - 8}" y="${T + j * ch + 15}" text-anchor="end">${esc(s.name)}</text>` + days.map((d, i) => { const c = cell(s, i); return `<rect x="${L + i * cw + 1}" y="${T + j * ch + 1}" width="${cw - 2}" height="${ch - 2}" rx="3" fill="${c.fill}" opacity="${c.op || 1}"><title>${esc(s.name)}, ${fd(d)} : ${c.t}</title></rect>`; }).join('')).join('')}
+    </svg>`;
+  })();
+
+  // Défauts
+  const prio = (x) => (x.st === 'bad' ? 0 : x.alert ? 1 : x.st === 'off' ? 2 : x.st === 'warn' ? 3 : 4);
+  const nameOf = (sid) => D.magasins[sid];
+  $('defauts').innerHTML = `<table><thead><tr><th>Magasin</th><th>Capteur</th><th>État</th><th class="num">Médiane</th><th>Action conseillée</th></tr></thead><tbody>${defects.sort((a, b) => prio(a) - prio(b) || nameOf(a.store).localeCompare(nameOf(b.store))).map((x) => {
+    const act = D.passerelles_hs[x.store] && x.st === 'off' ? 'Redémarrer ou remplacer la passerelle du magasin'
+      : x.st === 'bad' ? 'Vérifier le meuble et la porte, faire intervenir le froid si besoin'
+      : x.st === 'off' ? 'Vérifier la présence et la pile du capteur'
+      : x.st === 'warn' ? 'Surveiller la température'
+      : x.snr != null ? 'Rapprocher le capteur de la passerelle ou le sortir du meuble'
+      : 'Consulter l’alerte';
+    return `<tr><td>${esc(nameOf(x.store))}</td><td>${esc(x.name)}</td><td>${tag(x.st)}${x.snr != null ? ' <span class="tag t-warn">Signal faible</span>' : ''}</td><td class="num">${t1(x.t && x.t.med)}</td><td>${act}</td></tr>`;
+  }).join('')}</tbody></table>`;
+
+  function d3sum(a) { return a.reduce((s, v) => s + (Number(v) || 0), 0); }
+})();
+</script>
+</body>
+</html>
